@@ -2,3 +2,10 @@
 .DS_Store
 __pycache__/
 *.pyc
+
+# ladders/ doubles as cache + pinned reproducibility store (see README).
+# Ignore everything by default so exploratory runs (new tokenizer, other
+# --min-zipf/--min-len/--langs) don't dirty the tree, then explicitly
+# allowlist the pinned std-config files that are meant to be committed.
+ladders/*.json
+!ladders/*.5.3.0.std.json

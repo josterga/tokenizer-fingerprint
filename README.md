@@ -75,6 +75,22 @@ documented multilingual training. Same pattern shows up in `t5` (`faire`,
 `seine`, `monde`, `temps` — French, despite C4 being marketed as an
 English corpus).
 
+This finding is more fragile than it looks: these words clear the default
+`--min-zipf 3` cutoff on nothing but incidental English-corpus contamination
+(`faire` scores 3.14 in `wordfreq`'s "en" set) — bump the threshold to 3.2
+and they drop out. The obvious-looking fix, checking each word's *own*
+language too (`--langs en,fr,de,...`), makes it worse, not better: wordfreq's
+non-English corpora have the same short-substring noise problem `--min-zipf`
+exists to filter, so widening the language set mostly multiplies chances for
+BPE stem fragments to sneak past on *some* language's score. Tested against
+`gpt2` — its real finding (`harass`, `spokeswoman`, `marketable`) got buried
+under `techn`/`impro`/`respons`-style noise once `--langs` opened up, and
+raising `--min-zipf` to compensate pulled real signal down with it, since
+plenty of the noise (`commun`, `contro`, `extrem`) are shared Latin/Germanic
+roots that score respectably in several languages at once. No clean fix
+found yet — `--langs` exists as an opt-in experiment (see the `LANGS` comment
+in `fingerprint.py`), but English-only is the default for a reason.
+
 **`gpt2`** (trained on WebText, curated external articles linked from Reddit):
 
 ```

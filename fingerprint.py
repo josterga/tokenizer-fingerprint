@@ -53,7 +53,38 @@ PRESETS = {
     "mistral":    {"model": "mistralai/Mistral-7B-v0.1",    "style": "prefix_u"},
 }
 
-TOKEN_RE = re.compile(r"([A-Za-z']+)")
+TOKEN_RE = re.compile(r"([^\W\d_]+(?:'[^\W\d_]+)*)", re.UNICODE)
+
+# languages checked when deciding whether a word clears --min-zipf. English
+# only by default -- it's the interesting comparison baseline for this tool's
+# actual use cases. Widening --langs *sounds* like a fix for borderline
+# foreign words (e.g. French "faire" sits at en-zipf=3.14, just above the
+# default 3.0 cutoff) but in practice trades that fragility for a worse
+# problem: wordfreq's non-English corpora have the same short-substring
+# noise issue --min-zipf is meant to filter (see below), so checking more
+# languages multiplies the chances of a BPE stem fragment clearing the bar
+# via *some* language rather than being genuinely foreign. Tested: opening
+# gpt2's default filter to en+fr+de+es+it+pt+nl buries its real finding
+# (harass, spokeswoman, marketable) under stem noise (techn, impro,
+# respons) that scores just enough in French/German to pass. Raising
+# --min-zipf to compensate doesn't cleanly separate them either -- many
+# false positives are shared Latin/Germanic roots (commun, contro, extrem)
+# that score respectably in *several* languages at once, so a stricter
+# threshold pulls real per-tokenizer signal and cross-language noise down
+# together instead of separating them. Left as an opt-in experiment via
+# --langs, not the default, since it doesn't reliably improve on plain
+# English-only filtering for this tool's actual use cases.
+LANGS = ["en"]
+
+
+def _max_zipf(word: str, langs: list[str]) -> float:
+    from wordfreq import zipf_frequency
+    return max(zipf_frequency(word, lang) for lang in langs)
+
+
+def _tail(items: list, n: int) -> list:
+    """Last n items, without Python's list[-0:] == list[0:] footgun."""
+    return items[len(items) - n:] if n > 0 else []
 
 
 def _surface(token: str, style: str) -> str | None:
@@ -70,13 +101,14 @@ def _surface(token: str, style: str) -> str | None:
 
 
 def build_ladder(name: str, order_by: str, min_len: int, min_zipf: float,
-                  refresh: bool = False) -> dict:
+                  refresh: bool = False, langs: list[str] = LANGS) -> dict:
     """Word-only vocab subset, ordered, re-indexed. Cached to disk as JSON."""
     if name not in PRESETS:
         raise SystemExit(f"unknown tokenizer '{name}'. known: {', '.join(PRESETS)}")
 
     os.makedirs(CACHE_DIR, exist_ok=True)
-    cache = os.path.join(CACHE_DIR, f"{name}.{order_by}.{min_len}.{min_zipf}.json")
+    langs_key = "-".join(langs) if langs != LANGS else "std"
+    cache = os.path.join(CACHE_DIR, f"{name}.{order_by}.{min_len}.{min_zipf}.{langs_key}.json")
     if os.path.exists(cache) and not refresh:
         import json
         with open(cache) as fh:
@@ -104,7 +136,7 @@ def build_ladder(name: str, order_by: str, min_len: int, min_zipf: float,
         w = w.lower()
         if w in seen:
             continue
-        if zipf_frequency(w, "en") <= min_zipf:
+        if _max_zipf(w, langs) <= min_zipf:
             continue
         seen.add(w)
         words.append(w)
@@ -119,7 +151,7 @@ def build_ladder(name: str, order_by: str, min_len: int, min_zipf: float,
 
 
 def fingerprint(name: str, min_len: int, min_zipf: float,
-                 refresh: bool = False) -> list[tuple[int, str, int, int]]:
+                 refresh: bool = False, langs: list[str] = LANGS) -> list[tuple[int, str, int, int]]:
     """Rank-drift between a tokenizer's own merge order and real-world frequency.
 
     Same word set both ways (filtering happens before either sort), so the
@@ -128,8 +160,12 @@ def fingerprint(name: str, min_len: int, min_zipf: float,
             -> overrepresented in this model's training corpus
       -big  common English word BPE didn't need to learn until late
             -> underrepresented in this model's training corpus
+
+    `langs` only affects which words clear --min-zipf (a word survives if
+    it's common enough in *any* of these languages) -- freq_rank itself is
+    always English-only, since that's the baseline being compared against.
     """
-    kw = dict(min_len=min_len, min_zipf=min_zipf, refresh=refresh)
+    kw = dict(min_len=min_len, min_zipf=min_zipf, refresh=refresh, langs=langs)
     merge = build_ladder(name, order_by="merge", **kw)
     freq = build_ladder(name, order_by="freq", **kw)
     drift = [(freq["rank"][w] - mi, w, mi, freq["rank"][w])
@@ -141,24 +177,27 @@ def fingerprint(name: str, min_len: int, min_zipf: float,
 def cmd_fingerprint(args):
     names = [args.tokenizer] + ([args.other] if args.other else [])
     for name in names:
-        drift = fingerprint(name, args.min_len, args.min_zipf, args.refresh)
+        drift = fingerprint(name, args.min_len, args.min_zipf, args.refresh, args.langs)
         print(f"\n=== {name}: overrepresented in training corpus "
               f"(learned early by BPE, rare in general English) ===")
         for d, w, mi, fi in drift[:args.top]:
             print(f"  {w:<20} merge_rank={mi:<7} freq_rank={fi:<7} drift=+{d}")
         print(f"\n=== {name}: underrepresented in training corpus "
               f"(common English, BPE learned it late) ===")
-        for d, w, mi, fi in drift[-args.top:]:
+        for d, w, mi, fi in _tail(drift, args.top):
             print(f"  {w:<20} merge_rank={mi:<7} freq_rank={fi:<7} drift={d}")
 
 
 def cmd_outliers(args):
     """Which words in a text sample are least/most native to a tokenizer's corpus."""
-    text = open(args.outliers).read()
+    try:
+        text = open(args.outliers, encoding="utf-8").read()
+    except OSError as exc:
+        raise SystemExit(f"can't read --outliers file '{args.outliers}': {exc}")
     seen_words = sorted({m.group(1).lower() for m in TOKEN_RE.finditer(text)})
 
     drift_by_word = {w: (d, mi, fi) for d, w, mi, fi in
-                      fingerprint(args.tokenizer, args.min_len, args.min_zipf, args.refresh)}
+                      fingerprint(args.tokenizer, args.min_len, args.min_zipf, args.refresh, args.langs)}
     hits = [(*drift_by_word[w], w) for w in seen_words if w in drift_by_word]
     missing = [w for w in seen_words if w not in drift_by_word]
     hits.sort(reverse=True)
@@ -167,7 +206,7 @@ def cmd_outliers(args):
     for d, mi, fi, w in hits[:args.top]:
         print(f"  {w:<20} drift={d:+d}")
     print(f"\n=== {args.tokenizer}: text words most UNDERrepresented in its training corpus ===")
-    for d, mi, fi, w in hits[-args.top:]:
+    for d, mi, fi, w in _tail(hits, args.top):
         print(f"  {w:<20} drift={d:+d}")
     if missing:
         print(f"\n({len(missing)}/{len(seen_words)} words filtered out or OOV for "
@@ -185,9 +224,19 @@ def main():
     p.add_argument("--min-len", type=int, default=5)
     p.add_argument("--min-zipf", type=float, default=3.0,
                    help="raise to filter out short BPE substrings wordfreq scores nonzero")
+    p.add_argument("--langs", type=lambda s: s.split(","), default=LANGS,
+                   help="comma-separated language codes checked against --min-zipf "
+                        "(a word survives if any language clears the bar); "
+                        "default: en only. Experimental -- widening this tends to trade "
+                        "one tokenizer's genuine signal for cross-language stem noise "
+                        "rather than cleanly improving it, see LANGS comment in source")
     p.add_argument("--top", type=int, default=20)
     p.add_argument("--refresh", action="store_true", help="rebuild cached ladders")
     args = p.parse_args()
+
+    if args.outliers and args.other:
+        raise SystemExit("--other is ignored by --outliers (which only checks one "
+                          "tokenizer's fingerprint) -- drop one of the two flags")
 
     if args.outliers:
         cmd_outliers(args)
