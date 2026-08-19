@@ -3,7 +3,7 @@
 **BPE tokenizer merge order fingerprint.** Recover a tokenizer's
 training-corpus signature from its own vocabulary.
 
-Inspired by [Data Mixture
+Built with Claude Code. Inspired by [Data Mixture
 Inference: What do BPE Tokenizers Reveal about their Training
 Data?](https://arxiv.org/pdf/2407.16607) (Hayase et al., NeurIPS 2024).
 
