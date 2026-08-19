@@ -3,6 +3,14 @@
 **BPE tokenizer merge order fingerprint.** Recover a tokenizer's
 training-corpus signature from its own vocabulary.
 
+Inspired by [Data Mixture
+Inference: What do BPE Tokenizers Reveal about their Training
+Data?](https://arxiv.org/pdf/2407.16607) (Hayase et al., NeurIPS 2024).
+
+Also loosely related: glitch-token research (e.g.
+["SolidGoldMagikarp"](https://www.lesswrong.com/posts/aPeJE8bSo6rAFoLqg/solidgoldmagikarp-plus-prompt-generation),
+Rumbelow & Watkins)
+
 ## Why this works
 
 A BPE tokenizer's vocabulary is built by repeatedly merging the most
@@ -125,18 +133,6 @@ Included out of the box: `gpt2`, `clip`, `whisper`, `bert`, `roberta`,
 Hugging Face — run `huggingface-cli login` with granted access first).
 Any other HF tokenizer just needs its style identified by inspecting a
 few sample tokens from `tokenizer.get_vocab()`.
-
-## What this is / isn't
-
-This is an unsupervised, **qualitative** hack. For the real,
-calibrated version — actual training-data mixture *percentages*, solved
-with a linear program over labeled reference corpora — see [Data Mixture
-Inference: What do BPE Tokenizers Reveal about their Training
-Data?](https://arxiv.org/pdf/2407.16607) (Hayase et al., NeurIPS 2024).
-
-Also loosely related: glitch-token research (e.g.
-["SolidGoldMagikarp"](https://www.lesswrong.com/posts/aPeJE8bSo6rAFoLqg/solidgoldmagikarp-plus-prompt-generation),
-Rumbelow & Watkins)
 
 ## Pinned ladders
 
