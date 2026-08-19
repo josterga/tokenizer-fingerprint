@@ -21,6 +21,44 @@ ranking ([wordfreq](https://github.com/rspeer/wordfreq)), and the gap
 between the two reveals words the training corpus leaned on more (or less)
 than general English does.
 
+## How it works
+
+1. **Filter the vocab down to real words.** Raw BPE vocab is full of subword
+   fragments and punctuation-glued junk (`differe`, `##ing`, `Ġthe`) —
+   comparing frequency signal only makes sense on things that are actually
+   words, so tokens are kept only if they're alphabetic, at least
+   `--min-len` characters, and clear a `wordfreq` plausibility check.
+
+2. **Rank that word list two ways.** *Merge order* is just the tokens'
+   native vocab ids — BPE assigns ids in the order it merged pairs during
+   training, so a low id means the training corpus needed that word early.
+   *Freq order* is the same words re-sorted by general-English `wordfreq`
+   score, i.e. the ranking you'd expect if the tokenizer had trained on
+   "average" English instead.
+
+3. **Compute drift = freq_rank − merge_rank for each word.** This is the
+   actual comparison: how far out of step is a word's "training-corpus
+   urgency" rank from its "general English commonness" rank? A big positive
+   drift means BPE learned the word suspiciously early for how rare it is
+   in general English — it's overrepresented in the tokenizer's own
+   training corpus. A big negative drift is the opposite: a common English
+   word BPE didn't bother with until late, i.e. underrepresented.
+
+4. **Sort by drift and look at the extremes.** The middle of the
+   distribution is just "words learned in roughly the order you'd expect,"
+   which isn't interesting — the training-corpus signal lives in the tails.
+
+5. **`--outliers` reuses the same per-word drift map on a text file instead
+   of the whole vocab.** Drift is a property of the tokenizer, not the
+   input text, so once it's computed it can be looked up for any text to
+   see which of *that text's* words are least (or most) "native" to the
+   tokenizer's training corpus.
+
+6. **Ladders are cached to `ladders/*.json`.** Building one requires
+   `transformers`/`wordfreq` and, the first time, a model download —
+   caching means results stay reproducible across machines without
+   re-fetching every run.
+
 ## Setup
 
 ```sh
@@ -75,21 +113,12 @@ documented multilingual training. Same pattern shows up in `t5` (`faire`,
 `seine`, `monde`, `temps` — French, despite C4 being marketed as an
 English corpus).
 
-This finding is more fragile than it looks: these words clear the default
-`--min-zipf 3` cutoff on nothing but incidental English-corpus contamination
-(`faire` scores 3.14 in `wordfreq`'s "en" set) — bump the threshold to 3.2
-and they drop out. The obvious-looking fix, checking each word's *own*
-language too (`--langs en,fr,de,...`), makes it worse, not better: wordfreq's
-non-English corpora have the same short-substring noise problem `--min-zipf`
-exists to filter, so widening the language set mostly multiplies chances for
-BPE stem fragments to sneak past on *some* language's score. Tested against
-`gpt2` — its real finding (`harass`, `spokeswoman`, `marketable`) got buried
-under `techn`/`impro`/`respons`-style noise once `--langs` opened up, and
-raising `--min-zipf` to compensate pulled real signal down with it, since
-plenty of the noise (`commun`, `contro`, `extrem`) are shared Latin/Germanic
-roots that score respectably in several languages at once. No clean fix
-found yet — `--langs` exists as an opt-in experiment (see the `LANGS` comment
-in `fingerprint.py`), but English-only is the default for a reason.
+Notably, this finding is English-only: `faire` clears the default
+`--min-zipf 3` cutoff on a score of 3.14 in `wordfreq`'s "en" set — real
+signal (French leaking into "general English" web text), but a thin margin.
+Raise the threshold to 3.2 and the finding breaks: `faire` drops below the
+cutoff and disappears from the list entirely, along with the rest of the
+French/Spanish words above.
 
 **`gpt2`** (trained on WebText, curated external articles linked from Reddit):
 
