@@ -1,7 +1,7 @@
 # fingerprint.py
 
-Recover a tokenizer's training-corpus signature from its own vocabulary —
-no access to the training data required.
+**BPE tokenizer merge order fingerprint.** Recover a tokenizer's
+training-corpus signature from its own vocabulary.
 
 ## Why this works
 
@@ -91,6 +91,23 @@ narrative fiction checked against `bert` will surface exactly the
 `glanced`/`sighed`-style verbs above as its most "native" words, while an
 encyclopedic paragraph won't.
 
+```
+$ python fingerprint.py bert --outliers narrative.txt --top 5
+=== bert: text words most OVERrepresented in its training corpus ===
+  glanced   sighed   nodded   leaned   frowned
+
+$ python fingerprint.py bert --outliers encyclopedic.txt --top 5
+=== bert: text words most OVERrepresented in its training corpus ===
+  membrane   occurs   mitochondrial   organism   signaling
+```
+
+Same tokenizer, same fingerprint — different text, different overlap.
+The narrative sample (dialogue-tag verbs: *glanced, sighed, nodded,
+leaned, frowned...*) lines up with BookCorpus; the encyclopedic one
+(*membrane, mitochondrial, organism...*) barely registers against it —
+no dialogue-tag words appear at all, because that register isn't what
+BERT's training corpus over-learned.
+
 ## Adding tokenizers
 
 `PRESETS` needs a HuggingFace model id and which word-boundary marker
@@ -111,27 +128,15 @@ few sample tokens from `tokenizer.get_vocab()`.
 
 ## What this is / isn't
 
-This is a from-scratch, unsupervised, **qualitative** technique — it can
-tell you "this word looks anomalous," not "this corpus was X% language Y."
-For the calibrated, quantitative version — training-data mixture
-*percentages*, solved via a linear program over labeled reference corpora
-— see [Data Mixture Inference: What do BPE Tokenizers Reveal about their
-Training Data?](https://arxiv.org/pdf/2407.16607) (Hayase et al.), which
-formalizes reading training-corpus composition directly off a BPE merge
-list, using the actual sequence of merge *operations* rather than just
-final vocab-id order. That paper confirmed known facts about GPT-4o,
-Mistral NeMo, and Llama 3's language mix, and produced new estimates for
-GPT-3.5/Claude's tokenizers being predominantly code-focused (~60%).
+This is an unsupervised, **qualitative** hack. For the real,
+calibrated version — actual training-data mixture *percentages*, solved
+with a linear program over labeled reference corpora — see [Data Mixture
+Inference: What do BPE Tokenizers Reveal about their Training
+Data?](https://arxiv.org/pdf/2407.16607) (Hayase et al., NeurIPS 2024).
 
-This tool is the cheap, no-setup version of the same underlying idea:
-"a tokenizer's vocabulary is a frozen fingerprint of its training corpus."
-Good for a fast smell test on any public tokenizer; not a substitute for
-that paper's calibrated method if you need a defensible number.
-
-Related to (but distinct from) glitch-token research (e.g.
+Also loosely related: glitch-token research (e.g.
 ["SolidGoldMagikarp"](https://www.lesswrong.com/posts/aPeJE8bSo6rAFoLqg/solidgoldmagikarp-plus-prompt-generation),
-Rumbelow & Watkins), which finds training-data artifacts in tokenizer
-vocabularies via embedding-space anomalies rather than merge-order drift.
+Rumbelow & Watkins)
 
 ## Pinned ladders
 
