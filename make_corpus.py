@@ -3,10 +3,13 @@
 make_corpus.py — build a blind training corpus for fingerprint.py's blind-test
 protocol (see BLIND_TEST.md).
 
-Downloads a handful of Project Gutenberg book pools (corpus/pools.json), each
-pool a distinct, recognizable register (gothic horror, children's stories,
-philosophy, seafaring adventure, manners/romance, science). Randomly picks a
-subset of pools and a random mixing ratio, then writes:
+Downloads a handful of source pools (corpus/pools.json), each pool a distinct,
+recognizable register -- either Project Gutenberg books (gothic horror,
+children's stories, philosophy, seafaring adventure, manners/romance,
+science) or movie/TV transcripts scraped from IMSDb (spoken dialogue --
+short sentences, contractions, a very different BPE profile from literary
+prose). Randomly picks a subset of pools and a random mixing ratio, then
+writes:
 
   corpus/blind_corpus.txt     -- the mixed training text (safe to inspect
                                   after analysis, but don't peek at which
@@ -28,6 +31,7 @@ Requires: stdlib only.
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import random
@@ -42,6 +46,8 @@ RAW_DIR = os.path.join(CORPUS_DIR, "raw")
 POOLS_FILE = os.path.join(CORPUS_DIR, "pools.json")
 OUT_FILE = os.path.join(CORPUS_DIR, "blind_corpus.txt")
 RECIPE_FILE = os.path.join(CORPUS_DIR, "recipe.sealed.json")
+
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; tokenizer-fingerprint corpus builder)"}
 
 # Gutenberg's plain-text path isn't consistent across books -- older entries
 # (pre-dating the standardized "{id}-0.txt" release) live under files/{id}/old/
@@ -59,12 +65,17 @@ END_RE = re.compile(r"\*\*\*\s*END OF (?:THE|THIS) PROJECT GUTENBERG EBOOK", re.
 TARGET_BYTES = 8_000_000  # ~8MB total corpus
 
 
+def _get(url: str) -> str:
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
 def _fetch_from_old_dir(book_id: int) -> str | None:
     """Fallback for pre-standardization books: scrape files/{id}/old/ for a .txt link."""
     listing_url = f"https://www.gutenberg.org/files/{book_id}/old/"
     try:
-        with urllib.request.urlopen(listing_url) as resp:
-            listing = resp.read().decode("utf-8", errors="replace")
+        listing = _get(listing_url)
     except urllib.error.HTTPError:
         return None
     names = re.findall(r'href="([^"?/]+\.txt)"', listing)
@@ -72,14 +83,13 @@ def _fetch_from_old_dir(book_id: int) -> str | None:
         return None
     # prefer the plain "{id}.txt"-shaped name over dated/variant ones
     names.sort(key=lambda n: (n != f"{book_id}.txt", len(n)))
-    with urllib.request.urlopen(listing_url + urllib.parse.quote(names[0])) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+    return _get(listing_url + urllib.parse.quote(names[0]))
 
 
 def fetch_book(book_id: int) -> str:
     """Download (or read cached) plain-text Gutenberg book, stripped of boilerplate."""
     os.makedirs(RAW_DIR, exist_ok=True)
-    cache = os.path.join(RAW_DIR, f"{book_id}.txt")
+    cache = os.path.join(RAW_DIR, f"gutenberg-{book_id}.txt")
     if os.path.exists(cache):
         with open(cache, encoding="utf-8") as fh:
             return fh.read()
@@ -88,8 +98,7 @@ def fetch_book(book_id: int) -> str:
     raw = None
     for pattern in GUTENBERG_URL_PATTERNS:
         try:
-            with urllib.request.urlopen(pattern.format(id=book_id)) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
+            raw = _get(pattern.format(id=book_id))
             break
         except urllib.error.HTTPError:
             continue
@@ -109,15 +118,51 @@ def fetch_book(book_id: int) -> str:
     return body
 
 
-def pool_text(book_ids: list[int]) -> str:
-    return "\n\n".join(fetch_book(bid) for bid in book_ids)
+IMSDB_URL = "https://imsdb.com/scripts/{slug}.html"
+PRE_RE = re.compile(r"<pre>(.*?)</pre>", re.DOTALL | re.IGNORECASE)
+TAG_RE = re.compile(r"<[^>]+>")
+
+
+def fetch_transcript(slug: str) -> str:
+    """Download (or read cached) a movie/TV script from IMSDb, stripped of HTML.
+
+    `slug` is the IMSDb URL slug, e.g. "Matrix,-The" for
+    https://imsdb.com/scripts/Matrix,-The.html -- find it from a script's
+    page URL on imsdb.com.
+    """
+    os.makedirs(RAW_DIR, exist_ok=True)
+    cache = os.path.join(RAW_DIR, f"imsdb-{urllib.parse.quote(slug, safe='')}.txt")
+    if os.path.exists(cache):
+        with open(cache, encoding="utf-8") as fh:
+            return fh.read()
+
+    print(f"downloading imsdb script '{slug}'...")
+    raw = _get(IMSDB_URL.format(slug=urllib.parse.quote(slug)))
+    m = PRE_RE.search(raw)
+    if not m:
+        raise SystemExit(f"couldn't find script text on imsdb for '{slug}' -- check "
+                          f"https://imsdb.com/scripts/{urllib.parse.quote(slug)}.html "
+                          f"and confirm the slug matches the page URL exactly")
+    body = html.unescape(TAG_RE.sub("", m.group(1)))
+
+    with open(cache, "w", encoding="utf-8") as fh:
+        fh.write(body)
+    return body
+
+
+def pool_text(pool: dict) -> str:
+    if pool["type"] == "gutenberg":
+        return "\n\n".join(fetch_book(bid) for bid in pool["ids"])
+    if pool["type"] == "imsdb":
+        return "\n\n".join(fetch_transcript(slug) for slug in pool["titles"])
+    raise SystemExit(f"unknown pool type '{pool['type']}'. known: gutenberg, imsdb")
 
 
 def paragraphs(text: str) -> list[str]:
     return [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
 
 
-def build_mix(pools: dict[str, list[int]], chosen: dict[str, float], rng: random.Random) -> str:
+def build_mix(pools: dict[str, dict], chosen: dict[str, float], rng: random.Random) -> str:
     """Sample paragraphs from each chosen pool proportional to its weight, shuffle, join."""
     all_paras: list[str] = []
     for name, weight in chosen.items():

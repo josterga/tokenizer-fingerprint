@@ -57,9 +57,21 @@ answer, not whether it's legible to someone who does.
 
 ## Notes
 
-- Available pools live in `corpus/pools.json`. Each is a handful of Project
-  Gutenberg book IDs chosen for a distinct, recognizable register.
+- Available pools live in `corpus/pools.json`. Each pool has a `type`:
+  - `"gutenberg"` — a list of Project Gutenberg book `ids`, plain literary prose.
+  - `"imsdb"` — a list of `titles` (IMSDb URL slugs), movie/TV scripts. Spoken
+    dialogue is a very different register from book prose (short sentences,
+    contractions, interjections) and makes a good contrast pool. Find a slug
+    from a script's URL on imsdb.com, e.g. `https://imsdb.com/scripts/Alien.html`
+    → `"Alien"`.
+  - Add more pools of either type directly to `pools.json` — no code changes
+    needed. A new source type (e.g. subtitles, a different scrape target) needs
+    a new `fetch_*` function in `make_corpus.py` plus a branch in `pool_text()`.
 - `make_corpus.py --seed N` gives a reproducible (but still sealed-until-revealed)
   mix, useful for debugging the pipeline itself.
 - The trained tokenizer uses GPT-2-style byte-level BPE, so `--style prefix_g`
   (the default for `--local`) is correct without further configuration.
+- IMSDb script transcripts are copyrighted (unlike Gutenberg's public-domain
+  books). Downloaded pages are cached under `corpus/raw/` and the pipeline's
+  `.gitignore` already keeps that out of the repo -- fine for local
+  experimentation, but don't redistribute the raw transcript text.
