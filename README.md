@@ -65,6 +65,10 @@ than general English does.
 python3 -m venv .venv
 source .venv/bin/activate
 pip install transformers wordfreq torch
+
+# only needed for the blind-test pipeline (see BLIND_TEST.md) --
+# training your own tokenizer from scratch on a chosen corpus
+pip install tokenizers
 ```
 
 ## Usage
@@ -178,6 +182,15 @@ Included out of the box: `gpt2`, `clip`, `whisper`, `bert`, `roberta`,
 Hugging Face — run `huggingface-cli login` with granted access first).
 Any other HF tokenizer just needs its style identified by inspecting a
 few sample tokens from `tokenizer.get_vocab()`.
+
+## Validating the technique blind
+
+Every example above is checked against a tokenizer whose training corpus is
+already public knowledge — that's confirmation bias, not proof the technique
+works. `BLIND_TEST.md` covers a DIY protocol to test it properly: train a
+from-scratch tokenizer on a corpus mix that's randomly chosen and sealed from
+you, predict its composition from `fingerprint.py`'s output alone, then reveal
+the recipe and score yourself.
 
 ## Pinned ladders
 

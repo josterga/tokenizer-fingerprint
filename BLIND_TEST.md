@@ -75,3 +75,9 @@ answer, not whether it's legible to someone who does.
   books). Downloaded pages are cached under `corpus/raw/` and the pipeline's
   `.gitignore` already keeps that out of the repo -- fine for local
   experimentation, but don't redistribute the raw transcript text.
+- During a blind run (no `--single`), `make_corpus.py` deliberately doesn't
+  print which book/script it's downloading, and caches raw text under
+  `corpus/raw/` with a hashed filename instead of the book id or slug --
+  otherwise the download log or a directory listing would leak the recipe
+  before you've made a prediction. `--single` runs keep human-readable
+  filenames/logging since there's nothing to protect there.

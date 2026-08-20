@@ -31,6 +31,7 @@ Requires: stdlib only.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -86,15 +87,24 @@ def _fetch_from_old_dir(book_id: int) -> str | None:
     return _get(listing_url + urllib.parse.quote(names[0]))
 
 
-def fetch_book(book_id: int) -> str:
+def _cache_name(key: str, blind: bool) -> str:
+    # In blind mode the cache filename must not leak which book/script this
+    # is -- a directory listing of corpus/raw/ is as much a leak as printing
+    # the id/slug would be. Hash the key instead of using it verbatim.
+    if blind:
+        return hashlib.sha256(key.encode()).hexdigest()[:24] + ".txt"
+    return re.sub(r"[^A-Za-z0-9.,()-]", "_", key) + ".txt"
+
+
+def fetch_book(book_id: int, blind: bool = False) -> str:
     """Download (or read cached) plain-text Gutenberg book, stripped of boilerplate."""
     os.makedirs(RAW_DIR, exist_ok=True)
-    cache = os.path.join(RAW_DIR, f"gutenberg-{book_id}.txt")
+    cache = os.path.join(RAW_DIR, _cache_name(f"gutenberg-{book_id}", blind))
     if os.path.exists(cache):
         with open(cache, encoding="utf-8") as fh:
             return fh.read()
 
-    print(f"downloading gutenberg #{book_id}...")
+    print("downloading source text..." if blind else f"downloading gutenberg #{book_id}...")
     raw = None
     for pattern in GUTENBERG_URL_PATTERNS:
         try:
@@ -123,7 +133,7 @@ PRE_RE = re.compile(r"<pre>(.*?)</pre>", re.DOTALL | re.IGNORECASE)
 TAG_RE = re.compile(r"<[^>]+>")
 
 
-def fetch_transcript(slug: str) -> str:
+def fetch_transcript(slug: str, blind: bool = False) -> str:
     """Download (or read cached) a movie/TV script from IMSDb, stripped of HTML.
 
     `slug` is the IMSDb URL slug, e.g. "Matrix,-The" for
@@ -131,12 +141,12 @@ def fetch_transcript(slug: str) -> str:
     page URL on imsdb.com.
     """
     os.makedirs(RAW_DIR, exist_ok=True)
-    cache = os.path.join(RAW_DIR, f"imsdb-{urllib.parse.quote(slug, safe='')}.txt")
+    cache = os.path.join(RAW_DIR, _cache_name(f"imsdb-{slug}", blind))
     if os.path.exists(cache):
         with open(cache, encoding="utf-8") as fh:
             return fh.read()
 
-    print(f"downloading imsdb script '{slug}'...")
+    print("downloading source text..." if blind else f"downloading imsdb script '{slug}'...")
     raw = _get(IMSDB_URL.format(slug=urllib.parse.quote(slug)))
     m = PRE_RE.search(raw)
     if not m:
@@ -150,11 +160,11 @@ def fetch_transcript(slug: str) -> str:
     return body
 
 
-def pool_text(pool: dict) -> str:
+def pool_text(pool: dict, blind: bool = False) -> str:
     if pool["type"] == "gutenberg":
-        return "\n\n".join(fetch_book(bid) for bid in pool["ids"])
+        return "\n\n".join(fetch_book(bid, blind) for bid in pool["ids"])
     if pool["type"] == "imsdb":
-        return "\n\n".join(fetch_transcript(slug) for slug in pool["titles"])
+        return "\n\n".join(fetch_transcript(slug, blind) for slug in pool["titles"])
     raise SystemExit(f"unknown pool type '{pool['type']}'. known: gutenberg, imsdb")
 
 
@@ -162,11 +172,11 @@ def paragraphs(text: str) -> list[str]:
     return [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
 
 
-def build_mix(pools: dict[str, dict], chosen: dict[str, float], rng: random.Random) -> str:
+def build_mix(pools: dict[str, dict], chosen: dict[str, float], rng: random.Random, blind: bool = False) -> str:
     """Sample paragraphs from each chosen pool proportional to its weight, shuffle, join."""
     all_paras: list[str] = []
     for name, weight in chosen.items():
-        text = pool_text(pools[name])
+        text = pool_text(pools[name], blind)
         paras = paragraphs(text)
         target_chars = int(TARGET_BYTES * weight)
         picked: list[str] = []
@@ -207,7 +217,7 @@ def main():
         chosen = {name: w / total for name, w in zip(names, raw_weights)}
         recipe = {"mode": "blind", "pools": chosen, "seed": seed}
 
-    text = build_mix(pools, chosen, rng)
+    text = build_mix(pools, chosen, rng, blind=not args.single)
 
     os.makedirs(CORPUS_DIR, exist_ok=True)
     with open(OUT_FILE, "w", encoding="utf-8") as fh:
