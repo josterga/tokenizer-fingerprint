@@ -82,6 +82,45 @@ def _max_zipf(word: str, langs: list[str]) -> float:
     return max(zipf_frequency(word, lang) for lang in langs)
 
 
+# --dict-only filters out proper nouns (character names, place names) that
+# clear the zipf bar just because they're common enough as names -- wordfreq
+# scores "forrest" or "jules" nonzero without caring that they're names, not
+# common vocabulary. A system dictionary only lists common-noun/verb/adj
+# lemmas, so checking membership (with light suffix-stripping for inflected
+# forms like "glances" -> "glance") separates real vocabulary signal from
+# proper-noun noise. Most useful on small/personal-name-dense corpora (e.g.
+# a handful of movie scripts) where a handful of characters can otherwise
+# dominate the drift list.
+_DICT_PATHS = ["/usr/share/dict/words", "/usr/dict/words"]
+_dict_cache: set[str] | None = None
+
+
+def _load_dict() -> set[str]:
+    global _dict_cache
+    if _dict_cache is not None:
+        return _dict_cache
+    for path in _DICT_PATHS:
+        if os.path.exists(path):
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                _dict_cache = {w.strip() for w in fh if w.strip() and w.strip()[0].islower()}
+            return _dict_cache
+    raise SystemExit(f"--dict-only needs a system dictionary; none found at {_DICT_PATHS}")
+
+
+def _is_real_word(word: str) -> bool:
+    words = _load_dict()
+    candidates = [word]
+    if word.endswith("es"):
+        candidates.append(word[:-2])
+    if word.endswith("s"):
+        candidates.append(word[:-1])
+    if word.endswith("ed"):
+        candidates += [word[:-2], word[:-1]]
+    if word.endswith("ing"):
+        candidates += [word[:-3], word[:-3] + "e"]
+    return any(c in words for c in candidates)
+
+
 def _tail(items: list, n: int) -> list:
     """Last n items, without Python's list[-0:] == list[0:] footgun."""
     return items[len(items) - n:] if n > 0 else []
@@ -101,14 +140,15 @@ def _surface(token: str, style: str) -> str | None:
 
 
 def build_ladder(name: str, order_by: str, min_len: int, min_zipf: float,
-                  refresh: bool = False, langs: list[str] = LANGS) -> dict:
+                  refresh: bool = False, langs: list[str] = LANGS, dict_only: bool = False) -> dict:
     """Word-only vocab subset, ordered, re-indexed. Cached to disk as JSON."""
     if name not in PRESETS:
         raise SystemExit(f"unknown tokenizer '{name}'. known: {', '.join(PRESETS)}")
 
     os.makedirs(CACHE_DIR, exist_ok=True)
     langs_key = "-".join(langs) if langs != LANGS else "std"
-    cache = os.path.join(CACHE_DIR, f"{name}.{order_by}.{min_len}.{min_zipf}.{langs_key}.json")
+    dict_key = ".dictonly" if dict_only else ""
+    cache = os.path.join(CACHE_DIR, f"{name}.{order_by}.{min_len}.{min_zipf}.{langs_key}{dict_key}.json")
     if os.path.exists(cache) and not refresh:
         import json
         with open(cache) as fh:
@@ -143,6 +183,8 @@ def build_ladder(name: str, order_by: str, min_len: int, min_zipf: float,
             continue
         if _max_zipf(w, langs) <= min_zipf:
             continue
+        if dict_only and not _is_real_word(w):
+            continue
         seen.add(w)
         words.append(w)
 
@@ -156,7 +198,8 @@ def build_ladder(name: str, order_by: str, min_len: int, min_zipf: float,
 
 
 def fingerprint(name: str, min_len: int, min_zipf: float,
-                 refresh: bool = False, langs: list[str] = LANGS) -> list[tuple[int, str, int, int]]:
+                 refresh: bool = False, langs: list[str] = LANGS,
+                 dict_only: bool = False) -> list[tuple[int, str, int, int]]:
     """Rank-drift between a tokenizer's own merge order and real-world frequency.
 
     Same word set both ways (filtering happens before either sort), so the
@@ -170,7 +213,7 @@ def fingerprint(name: str, min_len: int, min_zipf: float,
     it's common enough in *any* of these languages) -- freq_rank itself is
     always English-only, since that's the baseline being compared against.
     """
-    kw = dict(min_len=min_len, min_zipf=min_zipf, refresh=refresh, langs=langs)
+    kw = dict(min_len=min_len, min_zipf=min_zipf, refresh=refresh, langs=langs, dict_only=dict_only)
     merge = build_ladder(name, order_by="merge", **kw)
     freq = build_ladder(name, order_by="freq", **kw)
     drift = [(freq["rank"][w] - mi, w, mi, freq["rank"][w])
@@ -182,7 +225,7 @@ def fingerprint(name: str, min_len: int, min_zipf: float,
 def cmd_fingerprint(args):
     names = [args.tokenizer] + ([args.other] if args.other else [])
     for name in names:
-        drift = fingerprint(name, args.min_len, args.min_zipf, args.refresh, args.langs)
+        drift = fingerprint(name, args.min_len, args.min_zipf, args.refresh, args.langs, args.dict_only)
         print(f"\n=== {name}: overrepresented in training corpus "
               f"(learned early by BPE, rare in general English) ===")
         for d, w, mi, fi in drift[:args.top]:
@@ -202,7 +245,8 @@ def cmd_outliers(args):
     seen_words = sorted({m.group(1).lower() for m in TOKEN_RE.finditer(text)})
 
     drift_by_word = {w: (d, mi, fi) for d, w, mi, fi in
-                      fingerprint(args.tokenizer, args.min_len, args.min_zipf, args.refresh, args.langs)}
+                      fingerprint(args.tokenizer, args.min_len, args.min_zipf, args.refresh,
+                                  args.langs, args.dict_only)}
     hits = [(*drift_by_word[w], w) for w in seen_words if w in drift_by_word]
     missing = [w for w in seen_words if w not in drift_by_word]
     hits.sort(reverse=True)
@@ -241,6 +285,14 @@ def main():
                         "default: en only. Experimental -- widening this tends to trade "
                         "one tokenizer's genuine signal for cross-language stem noise "
                         "rather than cleanly improving it, see LANGS comment in source")
+    p.add_argument("--dict-only", action="store_true",
+                   help="drop words not in a system dictionary (with light suffix-stripping "
+                        "for inflected forms) -- filters out proper nouns (character/place "
+                        "names) that clear --min-zipf just by being common as names. Useful "
+                        "on small/name-dense corpora where a handful of names can dominate "
+                        "the drift list; also strips genuine proper-noun signal (e.g. "
+                        "philosophical figures referenced by name), so it's a different lens, "
+                        "not a strict improvement -- compare with and without.")
     p.add_argument("--top", type=int, default=20)
     p.add_argument("--refresh", action="store_true", help="rebuild cached ladders")
     args = p.parse_args()

@@ -8,5 +8,17 @@
   "scifi_movies": {
     "type": "imsdb",
     "titles": ["Matrix,-The", "Blade-Runner", "Alien", "2001-A-Space-Odyssey", "Terminator,-The"]
+  },
+  "movies_1980s": {
+    "type": "imsdb",
+    "titles": ["Die-Hard", "Ghostbusters", "Back-to-the-Future"]
+  },
+  "movies_1990s": {
+    "type": "imsdb",
+    "titles": ["Pulp-Fiction", "Forrest-Gump", "Shawshank-Redemption,-The"]
+  },
+  "movies_2000s": {
+    "type": "imsdb",
+    "titles": ["There-Will-Be-Blood", "Departed,-The", "Juno"]
   }
 }

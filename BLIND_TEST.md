@@ -82,20 +82,47 @@ was.
 
 ## Results so far (informal, small sample — not a rigorous study)
 
-- **Presence detection**: 2/2 blind trials correct (3/3 and 3/3 pools
-  identified, one trial had a false positive at `--min-len 4` that
-  disappeared at the documented default `--min-len 5`).
-- **Ratio ordering** (via `--pools`): 1/1 trial correct, using word-count
-  density rather than peak drift magnitude as the signal.
-- **Filter settings matter more than they look**: deviating from the
-  defaults (`--min-len 5`, `--min-zipf 3`, `--langs en`) reliably introduced
-  false-positive noise in testing — see the `LANGS` comment in
-  `fingerprint.py` for the mechanism (short/cross-language stem fragments
-  clearing the zipf bar without being real signal).
+**Presence detection: holds up.** Every blind trial where the question was
+"which registers are present" got it right — 3/3 pools correctly identified
+in the original blind mix, plus every single-pool sanity check surfaced
+exactly the vocabulary you'd expect (nautical terms for seafaring,
+Darwin/Einstein terms for science, screenplay verbs for movies). Tested
+against corpora whose composition was genuinely unknown until reveal, across
+both literary prose and movie-script registers.
 
-These numbers are anecdotal (n=1 to n=2 per claim), not statistically
-powered — they're encouraging enough to keep using the technique, not
-proof it's reliable at scale.
+**Ratio/proportion estimation: unreliable.** Across five `--pools` trials:
+2 clean wins, 2 partial (right on the clearly-largest/smallest pool, wrong
+on two that were close together), 1 clean miss. The pattern: word-count
+density in the drift list tracks actual corpus proportion *only* when the
+competing registers differ a lot in how much distinctive vocabulary they
+naturally contain per page. `gothic_horror` (dialogue-driven, lexically
+sparse) vs. `philosophy` (abstract-vocabulary-dense) broke the correlation
+outright — gothic_horror's word-count stayed roughly flat (2-5 words)
+while its actual share swung from 17% to 48% across trials. This isn't a
+bug to patch (normalizing by each pool's known baseline density would just
+be forcing the metric to agree with itself); it's a real boundary of what
+raw drift can tell you.
+
+**Fine-grained discrimination within a fixed format: not demonstrated.**
+A three-decade movie-script trial (1980s/1990s/2000s, same format, `--dict-only`
+stripping character names) only separated the pool that was clearly
+different from the pack (smallest share, correctly called) — it couldn't
+distinguish two similarly-sized pools once shared screenplay-format
+vocabulary (`leans`, `stares`, `grabs`, `climbs`) was factored out. The
+technique needs underlying registers to be genuinely lexically distinct,
+not just administratively different (e.g. "made in a different decade").
+
+**Overall verdict**: the core claim — that BPE merge order encodes something
+real about training-corpus composition — holds up for detecting *what's
+present*, is unreliable for estimating *how much* of each, and hasn't been
+shown to work for sources that share format/register but differ only in
+fine-grained ways like time period. That's narrower than "fingerprinting
+works," and narrower than what the original README's already-known examples
+implied — but it's now a tested result, not an assumed one.
+
+These numbers are still a small, informal sample (5-7 trials per claim,
+depending how you count), not a statistically powered study — treat this as
+"here's what broke and what didn't," not a final word.
 
 ## Notes
 
@@ -123,3 +150,14 @@ proof it's reliable at scale.
   otherwise the download log or a directory listing would leak the recipe
   before you've made a prediction. `--single` runs keep human-readable
   filenames/logging since there's nothing to protect there.
+- `fingerprint.py --dict-only` drops any word not in a system dictionary
+  (with light suffix-stripping for inflected forms), which filters out
+  proper nouns (character/place names) that otherwise dominate small,
+  name-dense corpora like a handful of movie scripts. It's a different
+  lens, not a strict improvement -- it also strips genuine proper-noun
+  signal (e.g. `socrates`/`plato` in the philosophy pool), so compare
+  with and without rather than treating it as a default-on cleanup.
+- `movies_1980s`/`movies_1990s`/`movies_2000s` (genre-mixed within each
+  decade, IMSDb scripts) exist for testing era discrimination specifically
+  -- see the "fine-grained discrimination" result above for why that
+  turned out to be a harder case than genre discrimination.

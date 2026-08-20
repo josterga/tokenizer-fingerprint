@@ -192,6 +192,18 @@ from-scratch tokenizer on a corpus mix that's randomly chosen and sealed from
 you, predict its composition from `fingerprint.py`'s output alone, then reveal
 the recipe and score yourself.
 
+Running that protocol several times over: **detecting *what* registers are
+present in a corpus holds up well; estimating *how much* of each is present
+does not.** Word-count density in the drift list tracks actual mixing ratio
+only when the competing sources differ a lot in how much distinctive
+vocabulary they naturally contain per page — it breaks down between a
+lexically sparse source and a lexically dense one, regardless of their
+actual proportions. See `BLIND_TEST.md`'s results section for the trial-by-
+trial detail. Worth noting this actually matches the tool's own framing
+above ("which words... over/under-learned") — the technique was always
+about *what*, not *how much*; the "how much" question belongs to the
+calibrated quantitative method this tool is explicitly not trying to be.
+
 ## Pinned ladders
 
 `ladders/*.json` are checked into this repo at `min-len=5, min-zipf=3`
