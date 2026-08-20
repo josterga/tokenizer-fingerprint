@@ -116,14 +116,19 @@ def build_ladder(name: str, order_by: str, min_len: int, min_zipf: float,
         return {"name": name, "words": words, "rank": {w: i for i, w in enumerate(words)}}
 
     try:
-        from transformers import AutoTokenizer
         from wordfreq import zipf_frequency
     except ImportError as exc:
         raise SystemExit(f"missing dependency: {exc}. run: pip install transformers wordfreq")
 
     print(f"building ladder '{name}' ({order_by})...", file=sys.stderr)
-    tok = AutoTokenizer.from_pretrained(PRESETS[name]["model"])
-    style = PRESETS[name]["style"]
+    preset = PRESETS[name]
+    if "path" in preset:
+        from transformers import PreTrainedTokenizerFast
+        tok = PreTrainedTokenizerFast(tokenizer_file=preset["path"])
+    else:
+        from transformers import AutoTokenizer
+        tok = AutoTokenizer.from_pretrained(preset["model"])
+    style = preset["style"]
 
     seen: set[str] = set()
     words: list[str] = []
@@ -216,7 +221,13 @@ def cmd_outliers(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("tokenizer", help=f"one of {list(PRESETS)}")
+    p.add_argument("tokenizer", help=f"one of {list(PRESETS)}, or any name when paired with --local")
+    p.add_argument("--local", metavar="TOKENIZER_JSON",
+                   help="fingerprint a local tokenizer.json (e.g. from train_tokenizer.py) "
+                        "instead of a preset -- registers `tokenizer` as its name")
+    p.add_argument("--style", default="prefix_g", choices=["prefix_g", "prefix_u", "suffix_w", "bare"],
+                   help="word-boundary marker style for --local (default: prefix_g, "
+                        "matches train_tokenizer.py's byte-level BPE output)")
     p.add_argument("--other", help="also fingerprint a second tokenizer for comparison")
     p.add_argument("--outliers", metavar="FILE",
                    help="check a text file's words against the tokenizer's fingerprint "
@@ -233,6 +244,11 @@ def main():
     p.add_argument("--top", type=int, default=20)
     p.add_argument("--refresh", action="store_true", help="rebuild cached ladders")
     args = p.parse_args()
+
+    if args.local:
+        if not os.path.exists(args.local):
+            raise SystemExit(f"--local file not found: {args.local}")
+        PRESETS[args.tokenizer] = {"path": args.local, "style": args.style}
 
     if args.outliers and args.other:
         raise SystemExit("--other is ignored by --outliers (which only checks one "

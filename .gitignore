@@ -9,3 +9,12 @@ __pycache__/
 # allowlist the pinned std-config files that are meant to be committed.
 ladders/*.json
 !ladders/*.5.3.0.std.json
+
+# blind-test pipeline (see BLIND_TEST.md) -- generated corpora, downloaded
+# raw books, trained tokenizers, and the sealed recipe are all local
+# working state, not committed artifacts. The recipe in particular must
+# stay out of the repo so it can't leak into analysis.
+corpus/raw/
+corpus/blind_corpus.txt
+corpus/recipe.sealed.json
+local_tokenizers/
