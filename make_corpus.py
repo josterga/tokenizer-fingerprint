@@ -23,6 +23,10 @@ Usage:
   python make_corpus.py                  # random blind mix of 2-4 pools
   python make_corpus.py --single seafaring  # one named pool, no randomness --
                                              # use this first as a sanity check
+  python make_corpus.py --pools seafaring,science,gothic_horror
+                                           # fixed pools, sealed *ratio* only --
+                                           # tests whether drift magnitude tracks
+                                           # corpus proportion, not just presence
   python make_corpus.py --seed 42         # reproducible mix for debugging
 
 Requires: stdlib only.
@@ -195,6 +199,10 @@ def build_mix(pools: dict[str, dict], chosen: dict[str, float], rng: random.Rand
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--single", metavar="POOL", help="build from one named pool only, no blinding (sanity check)")
+    ap.add_argument("--pools", metavar="POOL1,POOL2,...",
+                    help="fix which pools are mixed (their names aren't secret -- you typed them) "
+                         "but still randomize and seal the *ratio*. Tests whether drift magnitude "
+                         "tracks corpus proportion, not just presence/absence.")
     ap.add_argument("--seed", type=int, default=None, help="override the random seed (default: random)")
     args = ap.parse_args()
 
@@ -207,6 +215,17 @@ def main():
         rng = random.Random(args.seed if args.seed is not None else 0)
         chosen = {args.single: 1.0}
         recipe = {"mode": "single", "pools": chosen, "seed": args.seed}
+    elif args.pools:
+        names = args.pools.split(",")
+        unknown = [n for n in names if n not in pools]
+        if unknown:
+            raise SystemExit(f"unknown pool(s): {', '.join(unknown)}. known: {', '.join(pools)}")
+        seed = args.seed if args.seed is not None else random.SystemRandom().randrange(2**31)
+        rng = random.Random(seed)
+        raw_weights = [rng.random() + 0.2 for _ in names]  # avoid near-zero slivers
+        total = sum(raw_weights)
+        chosen = {name: w / total for name, w in zip(names, raw_weights)}
+        recipe = {"mode": "blind-ratio", "pools": chosen, "seed": seed}
     else:
         seed = args.seed if args.seed is not None else random.SystemRandom().randrange(2**31)
         rng = random.Random(seed)
@@ -217,6 +236,10 @@ def main():
         chosen = {name: w / total for name, w in zip(names, raw_weights)}
         recipe = {"mode": "blind", "pools": chosen, "seed": seed}
 
+    # ratio (and, for full blind mode, pool identity too) must stay out of any
+    # side channel -- download logs and raw-cache filenames get anonymized
+    # whenever the recipe isn't fully known upfront (--pools names the pools
+    # but still hides the weights, so it's blind too).
     text = build_mix(pools, chosen, rng, blind=not args.single)
 
     os.makedirs(CORPUS_DIR, exist_ok=True)
@@ -228,6 +251,9 @@ def main():
     print(f"wrote {OUT_FILE} ({len(text):,} chars)")
     if args.single:
         print(f"single-pool sanity check: '{args.single}' (recipe visible, not sealed)")
+    elif args.pools:
+        print(f"pools fixed: {', '.join(sorted(chosen))} -- ratio sealed to {RECIPE_FILE}, "
+              f"don't open it until you've written down your fingerprint predictions")
     else:
         print(f"recipe sealed to {RECIPE_FILE} -- don't open it until you've written "
               f"down your fingerprint predictions")

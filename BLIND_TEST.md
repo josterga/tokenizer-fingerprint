@@ -55,6 +55,48 @@ Score your prediction against the actual pools and weights. This is the real tes
 whether the technique's drift signal is legible *without* already knowing the
 answer, not whether it's legible to someone who does.
 
+## 4. Ratio tracking (optional, harder variant)
+
+Step 2 only tests whether the technique can detect *which* registers are
+present. It says nothing about whether drift reflects *how much* of the
+corpus each one made up — that's a separate, unvalidated claim. `--pools`
+tests it: you name the pools (not secret, you typed them), but the mixing
+**ratio** is still randomized and sealed.
+
+```
+python make_corpus.py --pools seafaring,science,gothic_horror
+python train_tokenizer.py corpus/blind_corpus.txt local_tokenizers/ratiotest
+python fingerprint.py ratiotest --local local_tokenizers/ratiotest/tokenizer.json \
+    --min-zipf 3 --min-len 5 --top 40
+```
+
+Predict the weight *ordering* (which pool got the biggest/smallest share)
+before opening the recipe. Use **word-count in the drift list**, not peak
+drift magnitude, as your signal — in the one trial run so far, the pool with
+a single very-high-drift word (a rare proper noun) but few other
+distinctive words turned out to have the *smallest* share, while the pool
+with the most distinctive words in the top-40 had the largest. Magnitude
+of any one word is noisy; density of recognizably on-theme words across the
+whole list is a better proxy for how much of the corpus that pool actually
+was.
+
+## Results so far (informal, small sample — not a rigorous study)
+
+- **Presence detection**: 2/2 blind trials correct (3/3 and 3/3 pools
+  identified, one trial had a false positive at `--min-len 4` that
+  disappeared at the documented default `--min-len 5`).
+- **Ratio ordering** (via `--pools`): 1/1 trial correct, using word-count
+  density rather than peak drift magnitude as the signal.
+- **Filter settings matter more than they look**: deviating from the
+  defaults (`--min-len 5`, `--min-zipf 3`, `--langs en`) reliably introduced
+  false-positive noise in testing — see the `LANGS` comment in
+  `fingerprint.py` for the mechanism (short/cross-language stem fragments
+  clearing the zipf bar without being real signal).
+
+These numbers are anecdotal (n=1 to n=2 per claim), not statistically
+powered — they're encouraging enough to keep using the technique, not
+proof it's reliable at scale.
+
 ## Notes
 
 - Available pools live in `corpus/pools.json`. Each pool has a `type`:
