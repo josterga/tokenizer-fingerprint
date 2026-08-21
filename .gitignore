@@ -1,7 +1,9 @@
 .venv/
+.venv-ctok/
 .DS_Store
 __pycache__/
 *.pyc
+.env
 
 # ladders/ doubles as cache + pinned reproducibility store (see README).
 # Ignore everything by default so exploratory runs (new tokenizer, other

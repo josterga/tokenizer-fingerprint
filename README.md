@@ -204,6 +204,57 @@ above ("which words... over/under-learned") — the technique was always
 about *what*, not *how much*; the "how much" question belongs to the
 calibrated quantitative method this tool is explicitly not trying to be.
 
+## Claude: a presence-only approximation
+
+Anthropic doesn't publish Claude's tokenizer, so there's no `AutoTokenizer.from_pretrained`
+path and no native vocab ids to use as a merge-order proxy. `ctok_fingerprint.py` gets as
+close as that gap allows, using [ctok](https://github.com/sanderland/ctok) — a from-scratch
+reconstruction of Claude's token *counts* via calibrated probes against the real API. ctok
+proves piece membership (does this cost exactly one token?), not merge order, so this is a
+different, weaker measurement than `fingerprint.py`'s rank-drift: for each wordfreq candidate,
+whether it round-trips as a single token or fragments, sorted by frequency instead of ranked
+by drift. Rare words that still earn a single token, and common words that still fragment, are
+the two ends worth reading.
+
+```sh
+# ctok requires Python >= 3.12; separate venv from the rest of this repo
+python3.12 -m venv .venv-ctok
+source .venv-ctok/bin/activate
+pip install ctok wordfreq
+
+python ctok_fingerprint.py --version 4.7 --top 20
+```
+
+Run against Claude 4.7's vocabulary, the "rare word, still single-token" list comes back as a
+clean software-engineering register: `github`, `override`, `login`, `router`, `query`,
+`template`, `props`, `username`, `python`, `render`, `token`, `module` — plausible given
+Claude's known coding-heavy training emphasis, and recovered with no access to the actual
+training data or vocabulary ordering, only ctok's public single-token witnesses.
+
+That coding-register finding is worth cross-checking against a tokenizer where the *real*
+rank-drift technique applies, since presence-only signal is weaker evidence. `codeparrot`
+(added to `PRESETS`) is a from-scratch 32,768-token BPE vocab trained purely on GitHub Python,
+with no inherited vocabulary from another model:
+
+```sh
+python fingerprint.py codeparrot --min-zipf 3 --min-len 5 --top 25
+```
+
+Its overrepresented list — `django`, `tensor`, `lambda`, `headers`, `timeout`, `bytes`,
+`schema`, `decode`, `dataset`, `plugin`, `metadata`, `wrapper`, `subclass` — is a stronger,
+cleaner version of the same software-engineering register ctok surfaced for Claude, and shares
+`django` directly with it. That agreement, from an *independently trained*, ground-truth-known
+tokenizer, is reasonable support for reading Claude's cluster as real training-corpus signal
+rather than an artifact of ctok's reconstruction method.
+
+`codegen` (`Salesforce/codegen-350M-mono`) was also added to `PRESETS` as a tempting second
+code-trained comparison, but it's a trap worth flagging: its vocab is byte-for-byte GPT-2's
+(same 50,257 (token, id) pairs, plus 38 extra ids) — Salesforce fine-tuned on code without
+retraining the tokenizer. Its fingerprint just re-recovers GPT-2's WebText signal
+(`harass`/`spokeswoman`/`marketable`, already documented above), not anything about code
+training. Worth checking a candidate tokenizer's vocab for exact overlap with a known base
+model before trusting its fingerprint as independent evidence.
+
 ## Pinned ladders
 
 `ladders/*.json` are checked into this repo at `min-len=5, min-zipf=3`

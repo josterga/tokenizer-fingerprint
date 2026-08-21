@@ -48,6 +48,8 @@ PRESETS = {
     "distilbert": {"model": "distilbert-base-uncased",      "style": "bare"},
     "t5":         {"model": "t5-base",                      "style": "prefix_u"},
     "albert":     {"model": "albert-base-v2",                "style": "prefix_u"},
+    "codeparrot": {"model": "codeparrot/codeparrot",         "style": "prefix_g"},
+    "codegen":    {"model": "Salesforce/codegen-350M-mono",  "style": "prefix_g"},
     # gated on Hugging Face -- `huggingface-cli login` with accepted access first
     "llama":      {"model": "meta-llama/Meta-Llama-3-8B",   "style": "prefix_u"},
     "mistral":    {"model": "mistralai/Mistral-7B-v0.1",    "style": "prefix_u"},
