@@ -26,6 +26,17 @@ This is NOT the same measurement as fingerprint.py's rank-drift and can't be
 compared numerically to it -- no ranking, just membership. Treat it as "which
 words got a dedicated token" rather than "how early did BPE learn this word."
 
+Read the two output lists with different confidence. Claude's reconstructed
+vocab is small (~15k pieces vs. GPT-2's ~50k -- see pieces_v4_7.json), so a
+compositional vocab that size structurally can't lexicalize every common
+inflected form regardless of what the training corpus emphasized. That means
+the "common words that still fragment" list is confounded by plain
+morphology, not just training-corpus signal. The "rare word that still got a
+dedicated token" list doesn't have this problem and is the more trustworthy
+half. See the README's Claude section for the full argument, including why
+merge-order reconstruction isn't just unpublished but structurally
+impossible here (Claude's tokenizer isn't BPE).
+
 Requires: pip install ctok wordfreq  (ctok needs Python >= 3.12)
 
 Usage:
@@ -40,7 +51,7 @@ import itertools
 import sys
 
 
-def scan(version: str, n_words: int, min_len: int, min_zipf: float):
+def scan(version: str, n_words: int, min_len: int, min_zipf: float, dict_only: bool = False):
     import ctok
     from ctok.main import _family, _model
     from wordfreq import iter_wordlist, zipf_frequency
@@ -50,6 +61,9 @@ def scan(version: str, n_words: int, min_len: int, min_zipf: float):
     single: list[tuple[float, str]] = []   # (zipf, word) -- words that survive as 1 token
     multi: list[tuple[float, str, int]] = []  # (zipf, word, token_count) -- words that fragment
 
+    if dict_only:
+        from fingerprint import _is_real_word
+
     seen = 0
     for word in iter_wordlist("en"):
         if seen >= n_words:
@@ -58,6 +72,8 @@ def scan(version: str, n_words: int, min_len: int, min_zipf: float):
             continue
         zipf = zipf_frequency(word, "en")
         if zipf <= min_zipf:
+            continue
+        if dict_only and not _is_real_word(word):
             continue
         seen += 1
         n = len(ctok.tokenize(word, version)) - overhead
@@ -77,16 +93,23 @@ def main():
     p.add_argument("--n-words", type=int, default=20000, help="how many wordfreq candidates to scan")
     p.add_argument("--min-len", type=int, default=5)
     p.add_argument("--min-zipf", type=float, default=3.0)
+    p.add_argument("--dict-only", action="store_true",
+                   help="drop words not in a system dictionary (with light suffix-stripping "
+                        "for inflected forms) -- same filter as fingerprint.py's --dict-only. "
+                        "Needed once --min-zipf drops below ~3.0: wordfreq scores foreign "
+                        "words (chateau, universite, francais) near-zero-but-nonzero in "
+                        "English, and they start clearing a lowered bar alongside genuine "
+                        "coding terms (config, const, append, param, async).")
     p.add_argument("--top", type=int, default=20)
     args = p.parse_args()
 
     try:
-        single, multi, seen = scan(args.version, args.n_words, args.min_len, args.min_zipf)
+        single, multi, seen = scan(args.version, args.n_words, args.min_len, args.min_zipf, args.dict_only)
     except ImportError as exc:
         raise SystemExit(f"missing dependency: {exc}. run: pip install ctok wordfreq (ctok needs Python >= 3.12)")
 
     print(f"scanned {seen} candidate words (min-len={args.min_len}, min-zipf={args.min_zipf}, "
-          f"version={args.version})", file=sys.stderr)
+          f"dict-only={args.dict_only}, version={args.version})", file=sys.stderr)
 
     print(f"\n=== ctok {args.version}: rare words that STILL got a dedicated token "
           f"(surprising single-token status) ===")
