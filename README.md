@@ -1,7 +1,33 @@
-# fingerprint.py
+# tokenizer-fingerprint
 
-**BPE tokenizer merge order fingerprint.** Recover a tokenizer's
-training-corpus signature from its own vocabulary.
+**What does a tokenizer's vocabulary reveal about the data it was trained
+on?** A BPE tokenizer learns words in the order its training corpus needed
+them. Compare that order against how common each word is in general
+English, and the mismatches point at what the corpus was made of, with no
+access to the corpus itself.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="figures/bert_drift_dark.svg">
+  <img alt="Scatter of BERT's vocabulary: merge rank against English frequency rank. Most words sit near the diagonal. Novel-style verbs (glanced, sighed, nodded) and Wikipedia geography terms (prefecture, commune) sit far above it; everyday web words (smartphone, congratulations, hilarious, stats) sit far below it." src="figures/bert_drift.svg" width="760">
+</picture>
+
+- **It recovers known training sources.** BERT learned `glanced`, `sighed`
+  and `nodded` far earlier than their rarity in English predicts. That is
+  BookCorpus (unpublished novels), one of BERT's two documented sources.
+  `prefecture` and `commune` fit the other, Wikipedia. Whisper and T5 show
+  French and Spanish leaking into English-vocabulary tokenizers.
+- **It holds up blind, for presence only.** On tokenizers trained from
+  scratch on a sealed, randomized corpus mix, the drift lists named all 3
+  hidden sources correctly. Estimating their proportions was unreliable
+  (2 clean wins in 5 trials), and sources that differ only by era were not
+  separable. A small, informal sample; see
+  [Validating the technique blind](#validating-the-technique-blind).
+- **It extends partway to Claude.** Claude's tokenizer is unpublished and
+  isn't BPE, so `ctok_fingerprint.py` gives a presence-only approximation.
+
+`fingerprint.py` is the tool; `BLIND_TEST.md` is the validation protocol
+and its results. Regenerate the figure with
+`python make_figure.py bert --over glanced sighed nodded prefecture commune --under smartphone congratulations hilarious stats`.
 
 Built with Claude Code. Inspired by [Data Mixture
 Inference: What do BPE Tokenizers Reveal about their Training
