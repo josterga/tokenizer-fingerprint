@@ -58,6 +58,12 @@ own?
   `franc`. Read the lists, don't count them.
 - Similarity scores have no null baseline, and results only cover words
   that clear the frequency filter (5+ letters, Zipf above 3).
+- It needs the tokenizer file, so closed API models are out of reach
+  directly.
+  [iSimplifyMe/tokenizer-fingerprint](https://github.com/iSimplifyMe/tokenizer-fingerprint)
+  fills that gap: it matches a closed model to a known open vocabulary
+  using only the token counts its API reports, and that vocabulary can
+  then be read here.
 
 More detail: [per-tokenizer results](docs/results.md) ·
 [benchmarks across 11 tokenizers](docs/benchmarks.md) ·
