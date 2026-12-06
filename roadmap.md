@@ -11,8 +11,10 @@ Local Ollama models supported (`qwen`, `inkling`) with results in the README. RE
 
 ## Ideas
 - **Run on the models used locally**: Qwen 3.6/4 and Inkling 2 mini done via `ollama_tokenizer.py`. Gemma pending (not installed). Status: in progress
+- **More probe sets** (multilingual, legal, medical, scientific) and per-probe coverage shown in the chart. Status: idea
 - **Baseline robustness write-up** (`freq_baseline_*` scripts): do findings survive swapping wordfreq for other English frequency lists? Status: in progress
 
 ## Done
+- 2026-12-06 `benchmarks.py`: summary table, probe-score chart and similarity heatmap across 11 tokenizers
 - 2026-12-06 Qwen and Inkling fingerprints from local Ollama models (Qwen: code-heavy; Inkling: Romance-language and data-science)
 - 2026-12-06 Portfolio README with findings summary and BERT drift figure

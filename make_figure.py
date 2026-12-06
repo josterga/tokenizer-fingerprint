@@ -23,10 +23,10 @@ from fingerprint import LANGS, fingerprint
 
 THEMES = {
     "light": dict(surface="#fcfcfb", ink="#0b0b0b", ink2="#52514e", muted="#898781",
-                  grid="#e1e0d9", axis="#c3c2b7", over="#2a78d6", under="#eb6834",
+                  grid="#e1e0d9", axis="#c3c2b7", over="#2a78d6", under="#e34948",
                   dots="#898781"),
     "dark": dict(surface="#1a1a19", ink="#f0efec", ink2="#c3c2b7", muted="#898781",
-                 grid="#2c2c2a", axis="#383835", over="#3987e5", under="#d95926",
+                 grid="#2c2c2a", axis="#383835", over="#3987e5", under="#e66767",
                  dots="#898781"),
 }
 
