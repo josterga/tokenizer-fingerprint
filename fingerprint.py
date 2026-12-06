@@ -53,6 +53,10 @@ PRESETS = {
     # gated on Hugging Face -- `huggingface-cli login` with accepted access first
     "llama":      {"model": "meta-llama/Meta-Llama-3-8B",   "style": "prefix_u"},
     "mistral":    {"model": "mistralai/Mistral-7B-v0.1",    "style": "prefix_u"},
+    # local Ollama models -- the tokenizer.json bundled with the model (`ollama pull` first).
+    # qwen3.6 and qwen4 ship an identical tokenizer, so one preset covers both.
+    "qwen":       {"ollama": "qwen3.6:35b-a3b",              "style": "prefix_g"},
+    "inkling":    {"ollama": "inkling-2-mini:26b-a5b-nvfp4", "style": "prefix_g"},
 }
 
 TOKEN_RE = re.compile(r"([^\W\d_]+(?:'[^\W\d_]+)*)", re.UNICODE)
@@ -164,19 +168,22 @@ def build_ladder(name: str, order_by: str, min_len: int, min_zipf: float,
 
     print(f"building ladder '{name}' ({order_by})...", file=sys.stderr)
     preset = PRESETS[name]
-    if "path" in preset:
+    if "ollama" in preset:
+        from ollama_tokenizer import ollama_vocab
+        vocab = ollama_vocab(preset["ollama"])
+    elif "path" in preset:
         from transformers import PreTrainedTokenizerFast
-        tok = PreTrainedTokenizerFast(tokenizer_file=preset["path"])
+        vocab = PreTrainedTokenizerFast(tokenizer_file=preset["path"]).get_vocab()
     else:
         from transformers import AutoTokenizer
-        tok = AutoTokenizer.from_pretrained(preset["model"])
+        vocab = AutoTokenizer.from_pretrained(preset["model"]).get_vocab()
     style = preset["style"]
 
     seen: set[str] = set()
     words: list[str] = []
     # native id order == merge order; sorting here also fixes dedup precedence
     # (lowest id wins) even when we later re-sort by frequency.
-    for token, tid in sorted(tok.get_vocab().items(), key=lambda kv: kv[1]):
+    for token, tid in sorted(vocab.items(), key=lambda kv: kv[1]):
         w = _surface(token, style)
         if not w or not w.isalpha() or len(w) < min_len:
             continue

@@ -16,6 +16,10 @@ access to the corpus itself.
   BookCorpus (unpublished novels), one of BERT's two documented sources.
   `prefecture` and `commune` fit the other, Wikipedia. Whisper and T5 show
   French and Spanish leaking into English-vocabulary tokenizers.
+- **It reads models whose corpora are unpublished.** Run on local Ollama
+  models, Qwen's vocabulary is dominated by programming terms (`undefined`,
+  `padding`, `django`, `lambda`), and Inkling's by Romance-language and
+  data-science words (`faire`, `mundo`, `pandas`, `dataset`).
 - **It holds up blind, for presence only.** On tokenizers trained from
   scratch on a sealed, randomized corpus mix, the drift lists named all 3
   hidden sources correctly. Estimating their proportions was unreliable
@@ -168,6 +172,38 @@ subtitles) but comparatively *rare* in GPT-2's own curated corpus. Getting
 this direction backwards was a real mistake made while building this
 tool — worth flagging since it's an easy one to make.
 
+**`qwen`** (Qwen 3.6 and Qwen 4, which ship an identical tokenizer; the
+training corpus is not published):
+
+```
+=== qwen: overrepresented in training corpus ===
+  undefined   unsigned   padding   headers   cursor   django   permissions
+  dataset   inline   redirect   runtime   selector   schema   lambda   timeout
+```
+
+Almost the whole top of the list is programming vocabulary, learned within
+the first ~2,500 words, which points to a code-heavy pretraining mix.
+
+**`inkling`** (Inkling 2 mini; training corpus not published):
+
+```
+=== inkling: overrepresented in training corpus ===
+  faire   valor   mundo   contra   nacional   della   dataset   brasil
+  saber   pandas   infer   neuro   centro   monde
+=== inkling: underrepresented in training corpus ===
+  funny   crazy   nobody   wedding   literally   weird   stadium   troops
+```
+
+Romance-language words (French, Spanish, Portuguese, Italian) and
+data-science terms were learned early; everyday conversation, sports and
+news vocabulary came late. Only 6,792 English words clear the filters,
+against 16,699 for Qwen, so English is a smaller share of the vocabulary.
+Its size (199,998 tokens) and split pattern resemble OpenAI's `o200k_base`,
+but it is a different tokenizer: 79,698 tokens are shared and 257 sit at
+the same id. Its merge list has several split paths per token, but 99.95%
+of tokens can be built from two lower-id tokens, so id order is still a
+valid merge order.
+
 Run `--outliers <file>` on any text sample and you get the same signal
 applied to a passage instead of the whole vocabulary — e.g. a piece of
 narrative fiction checked against `bert` will surface exactly the
@@ -204,10 +240,21 @@ style the tokenizer uses — four styles cover most tokenizers in use:
 | `bare`      | `##continuation`     | BERT, DistilBERT (WordPiece)         |
 
 Included out of the box: `gpt2`, `clip`, `whisper`, `bert`, `roberta`,
-`distilbert`, `t5`, `albert`, plus `llama` and `mistral` (gated on
-Hugging Face — run `huggingface-cli login` with granted access first).
+`distilbert`, `t5`, `albert`, `llama` and `mistral` (gated on
+Hugging Face — run `huggingface-cli login` with granted access first),
+plus `qwen` and `inkling` from local Ollama models (below).
 Any other HF tokenizer just needs its style identified by inspecting a
 few sample tokens from `tokenizer.get_vocab()`.
+
+**Local Ollama models.** A preset with an `"ollama"` key instead of
+`"model"` reads the `tokenizer.json` that Ollama's layered model format
+bundles with the weights (`ollama_tokenizer.py`), so nothing is downloaded.
+`qwen` (`qwen3.6:35b-a3b`) and `inkling` (`inkling-2-mini:26b-a5b-nvfp4`)
+are set up this way; `ollama pull` the model first, or set `OLLAMA_MODELS`
+if models live outside `~/.ollama/models`. Their ladders are pinned in
+`ladders/`, so the results above reproduce without the models installed.
+Single-file GGUF models don't include a `tokenizer.json` layer and aren't
+supported.
 
 ## Validating the technique blind
 
