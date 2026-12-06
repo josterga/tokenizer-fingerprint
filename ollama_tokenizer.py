@@ -7,7 +7,12 @@ Ollama models in the layered format ship the model's Hugging Face
 the model's manifest and returns its vocab (token -> id).
 
     from ollama_tokenizer import ollama_vocab
-    vocab = ollama_vocab("qwen3.6:35b-a3b")
+    vocab = ollama_vocab("qwen3.6")              # any installed tag
+    vocab = ollama_vocab("qwen3.6:35b-a3b")      # a specific tag
+    vocab = ollama_vocab(["qwen3.6", "qwen4"])   # first one installed
+
+Quantizations of one model share a tokenizer, so without a tag the first
+installed tag is used.
 """
 from __future__ import annotations
 
@@ -17,23 +22,28 @@ import os
 OLLAMA_DIR = os.path.expanduser(os.environ.get("OLLAMA_MODELS", "~/.ollama/models"))
 
 
-def _manifest_path(ref: str) -> str:
+def _manifest_path(ref: str) -> str | None:
+    """Manifest for `name:tag`, or for any installed tag of `name`. None if not installed."""
     name, _, tag = ref.partition(":")
-    tag = tag or "latest"
     if name.startswith("hf.co/"):
         base = os.path.join(OLLAMA_DIR, "manifests", name)
     elif "/" in name:
         base = os.path.join(OLLAMA_DIR, "manifests", "registry.ollama.ai", name)
     else:
         base = os.path.join(OLLAMA_DIR, "manifests", "registry.ollama.ai", "library", name)
-    return os.path.join(base, tag)
+    if tag:
+        path = os.path.join(base, tag)
+        return path if os.path.isfile(path) else None
+    tags = sorted(os.listdir(base)) if os.path.isdir(base) else []
+    return os.path.join(base, tags[0]) if tags else None
 
 
-def tokenizer_json_path(ref: str) -> str:
-    """Path to the blob holding `ref`'s tokenizer.json."""
-    manifest = _manifest_path(ref)
-    if not os.path.exists(manifest):
-        raise SystemExit(f"ollama model '{ref}' not found ({manifest}). run: ollama pull {ref}")
+def tokenizer_json_path(ref: str | list[str]) -> str:
+    """Path to the blob holding the tokenizer.json of the first installed model in `ref`."""
+    refs = [ref] if isinstance(ref, str) else ref
+    manifest = next((m for m in map(_manifest_path, refs) if m), None)
+    if manifest is None:
+        raise SystemExit(f"ollama model not found: {' or '.join(refs)}. run: ollama pull {refs[0]}")
     with open(manifest) as fh:
         layers = json.load(fh)["layers"]
     json_layers = sorted((l for l in layers if l["mediaType"] == "application/vnd.ollama.image.json"),
@@ -47,11 +57,11 @@ def tokenizer_json_path(ref: str) -> str:
                 data = json.load(fh)
             if isinstance(data, dict) and isinstance(data.get("model"), dict) and "vocab" in data["model"]:
                 return path
-    raise SystemExit(f"no tokenizer.json layer in ollama model '{ref}' "
+    raise SystemExit(f"no tokenizer.json layer in {manifest} "
                      "(single-file GGUF models aren't supported)")
 
 
-def ollama_vocab(ref: str) -> dict[str, int]:
+def ollama_vocab(ref: str | list[str]) -> dict[str, int]:
     """token -> id for an Ollama model's tokenizer (base vocab plus added tokens)."""
     with open(tokenizer_json_path(ref)) as fh:
         data = json.load(fh)

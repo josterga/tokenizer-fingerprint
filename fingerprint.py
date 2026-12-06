@@ -54,9 +54,10 @@ PRESETS = {
     "llama":      {"model": "meta-llama/Meta-Llama-3-8B",   "style": "prefix_u"},
     "mistral":    {"model": "mistralai/Mistral-7B-v0.1",    "style": "prefix_u"},
     # local Ollama models -- the tokenizer.json bundled with the model (`ollama pull` first).
+    # Any installed tag of the first listed model that's present is used.
     # qwen3.6 and qwen4 ship an identical tokenizer, so one preset covers both.
-    "qwen":       {"ollama": "qwen3.6:35b-a3b",              "style": "prefix_g"},
-    "inkling":    {"ollama": "inkling-2-mini:26b-a5b-nvfp4", "style": "prefix_g"},
+    "qwen":       {"ollama": ["qwen3.6", "qwen4"],          "style": "prefix_g"},
+    "inkling":    {"ollama": ["inkling-2-mini"],            "style": "prefix_g"},
 }
 
 TOKEN_RE = re.compile(r"([^\W\d_]+(?:'[^\W\d_]+)*)", re.UNICODE)
@@ -145,6 +146,18 @@ def _surface(token: str, style: str) -> str | None:
     raise ValueError(f"unknown style: {style}")
 
 
+def load_vocab(preset: dict) -> dict[str, int]:
+    """token -> id for a preset: a local Ollama model, a tokenizer.json path, or an HF model id."""
+    if "ollama" in preset:
+        from ollama_tokenizer import ollama_vocab
+        return ollama_vocab(preset["ollama"])
+    if "path" in preset:
+        from transformers import PreTrainedTokenizerFast
+        return PreTrainedTokenizerFast(tokenizer_file=preset["path"]).get_vocab()
+    from transformers import AutoTokenizer
+    return AutoTokenizer.from_pretrained(preset["model"]).get_vocab()
+
+
 def build_ladder(name: str, order_by: str, min_len: int, min_zipf: float,
                   refresh: bool = False, langs: list[str] = LANGS, dict_only: bool = False) -> dict:
     """Word-only vocab subset, ordered, re-indexed. Cached to disk as JSON."""
@@ -168,15 +181,7 @@ def build_ladder(name: str, order_by: str, min_len: int, min_zipf: float,
 
     print(f"building ladder '{name}' ({order_by})...", file=sys.stderr)
     preset = PRESETS[name]
-    if "ollama" in preset:
-        from ollama_tokenizer import ollama_vocab
-        vocab = ollama_vocab(preset["ollama"])
-    elif "path" in preset:
-        from transformers import PreTrainedTokenizerFast
-        vocab = PreTrainedTokenizerFast(tokenizer_file=preset["path"]).get_vocab()
-    else:
-        from transformers import AutoTokenizer
-        vocab = AutoTokenizer.from_pretrained(preset["model"]).get_vocab()
+    vocab = load_vocab(preset)
     style = preset["style"]
 
     seen: set[str] = set()

@@ -1,20 +1,21 @@
 # Roadmap
 
 ## Current progress
-<!-- updated 2026-12-06 on portfolio-readme -->
-Local Ollama models supported (`qwen`, `inkling`) with results in the README. README reworked for the portfolio (question, findings, drift figure via `make_figure.py`) on `portfolio-readme`, which builds on the unpushed `ctok-fingerprint` work. Nothing published yet.
+<!-- updated 2026-12-06 -->
+Drift fingerprints for 11 tokenizers (Hugging Face and local Ollama models), a vocabulary-overlap check for reused tokenizers, cross-tokenizer benchmarks, and a blind test of what the method can and can't recover.
 
 ## Next steps
-1. Decide what goes public: push `ctok-fingerprint` + `portfolio-readme` to `main`, or trim first.
-2. Write up or drop the untracked `freq_baseline_*` experiment (drift agrees at Spearman ρ 0.83 to 0.87 across Google Ngram and BNC baselines).
-3. Gemma: not installed locally; `ollama pull` a Gemma model and check that its vocab ids follow merge order before adding a preset.
+1. Gemma: add a preset once a Gemma model is available locally, after checking that its vocab ids follow merge order.
+2. A null baseline for the similarity heatmap: how alike are two tokenizers trained on different English corpora by chance?
+3. Write up the frequency-baseline experiment: do findings survive swapping `wordfreq` for Google Books Ngram or BNC frequencies?
 
 ## Ideas
-- **Run on the models used locally**: Qwen 3.6/4 and Inkling 2 mini done via `ollama_tokenizer.py`. Gemma pending (not installed). Status: in progress
-- **More probe sets** (multilingual, legal, medical, scientific) and per-probe coverage shown in the chart. Status: idea
-- **Baseline robustness write-up** (`freq_baseline_*` scripts): do findings survive swapping wordfreq for other English frequency lists? Status: in progress
+- **More local models** (Gemma, others via Ollama). Status: in progress
+- **More probe sets** (multilingual, legal, medical, scientific) with coverage shown in the chart. Status: idea
+- **Baseline robustness**: rerun drift against other English frequency lists. Status: in progress
 
 ## Done
+- 2026-12-06 `vocab_overlap.py`: token-by-token check for reused tokenizers (Hugging Face, Ollama, tiktoken)
 - 2026-12-06 `benchmarks.py`: summary table, probe-score chart and similarity heatmap across 11 tokenizers
-- 2026-12-06 Qwen and Inkling fingerprints from local Ollama models (Qwen: code-heavy; Inkling: Romance-language and data-science)
-- 2026-12-06 Portfolio README with findings summary and BERT drift figure
+- 2026-12-06 Qwen and Inkling fingerprints from local Ollama models
+- 2026-12-06 README led by the method's limits and the reuse check, with detail in `docs/`
